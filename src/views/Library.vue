@@ -47,6 +47,7 @@
                             <span class="action-button" @click="signIn">{{ $t('qian-dao') }}</span>
                             <span class="action-button" @click="getVip">VIP</span>
                             <span class="action-button" @click="createTeamEventPopup">组队领取 VIP</span>
+                            <span class="action-button" @click="openAutoSignIn">自动签到</span>
                         </div>
                     </div>
                 </div>
@@ -163,12 +164,49 @@
             </div>
             <div class="empty-description">{{ t('zhe-li-shi-mo-du-mei-you') }}</div>
         </div>
+
+        <!-- 自动签到设置（仅 Docker 网页版服务端支持） -->
+        <teleport to="body">
+            <div v-if="autoSignIn.visible" class="auto-signin-modal" @click.self="autoSignIn.visible = false">
+                <div class="auto-signin-content">
+                    <h3>每日自动签到</h3>
+                    <template v-if="autoSignIn.supported === null">
+                        <p class="auto-signin-status">正在检测服务…</p>
+                    </template>
+                    <template v-else-if="!autoSignIn.supported">
+                        <p class="auto-signin-status">当前版本不支持服务端自动签到，请使用 Docker 部署版。</p>
+                    </template>
+                    <template v-else>
+                        <p class="auto-signin-status">
+                            凭据：{{ autoSignIn.hasCredentials ? `已保存（userid: ${autoSignIn.userid}）` : '未保存' }}
+                            <template v-if="autoSignIn.lastSuccessDate">｜上次签到：{{ autoSignIn.lastSuccessDate }}</template>
+                        </p>
+                        <label class="auto-signin-toggle">
+                            <input type="checkbox" v-model="autoSignIn.enabled" />
+                            <span>启用每日自动签到（容器运行期间每天自动领取一次）</span>
+                        </label>
+                        <div class="auto-signin-actions">
+                            <button @click="saveAutoSignInCredentials" :disabled="autoSignIn.busy">保存当前登录凭据</button>
+                            <button @click="toggleAutoSignIn" :disabled="autoSignIn.busy">{{ autoSignIn.enabled ? '保存并启用' : '保存设置' }}</button>
+                            <button @click="runAutoSignInNow" :disabled="autoSignIn.busy || !autoSignIn.hasCredentials">立即签到</button>
+                            <button v-if="autoSignIn.hasCredentials" class="danger" @click="clearAutoSignInCredentials" :disabled="autoSignIn.busy">清除凭据</button>
+                        </div>
+                        <p v-if="autoSignIn.message" class="auto-signin-message">{{ autoSignIn.message }}</p>
+                        <p class="auto-signin-hint">凭据与开关按账号分别保存在你自己的 Docker 容器内，切换账号登录后可分别配置；账号风控时自动签到会失败，请前往手机端领取。</p>
+                    </template>
+                    <div class="auto-signin-close">
+                        <button @click="autoSignIn.visible = false">关闭</button>
+                    </div>
+                </div>
+            </div>
+        </teleport>
     </div>
 </template>
 
 <script setup>
-import { computed, ref, onMounted } from 'vue';
+import { computed, ref, reactive, onMounted } from 'vue';
 import { get } from '../utils/request';
+import { claimYouthVip, markSignedToday } from '../utils/youthVip';
 import { getProfileBgColor } from '../utils/utils';
 import { MoeAuthStore } from '../stores/store';
 import { useListenTimeStore } from '@/stores/listenTime';
@@ -408,48 +446,132 @@ const goToArtistDetail = (artist) => {
         }
     });
 };
-const signIn = async () => {
+// 统一签到入口：先领1天畅听VIP，再升级概念版；当天已成功则全局拦截
+const doDailySignIn = async () => {
+    const result = await claimYouthVip(user.value.userid || MoeAuth.UserInfo?.userid);
+    window.$modal.alert(result.message);
+};
+const signIn = doDailySignIn;
+const getVip = doDailySignIn;
+// 每日自动签到（Docker 服务端）管理
+const autoSignIn = reactive({
+    visible: false,
+    supported: null,
+    enabled: false,
+    hasCredentials: false,
+    userid: null,
+    lastSuccessDate: null,
+    message: '',
+    busy: false,
+});
+
+const autoSignInFetch = async (path, options = {}) => {
+    const response = await fetch(path, {
+        headers: { 'Content-Type': 'application/json' },
+        ...options,
+    });
+    if (!response.ok && response.status !== 400) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+};
+
+const refreshAutoSignInStatus = async () => {
+    const userid = MoeAuth.UserInfo?.userid;
+    const data = await autoSignInFetch(`/auto-signin/status${userid ? `?userid=${encodeURIComponent(userid)}` : ''}`);
+    autoSignIn.supported = !!data.supported;
+    autoSignIn.enabled = !!data.enabled;
+    autoSignIn.hasCredentials = !!data.hasCredentials;
+    autoSignIn.userid = data.userid || userid || null;
+    autoSignIn.lastSuccessDate = data.lastSuccessDate;
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const localToday = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    if (data.lastSuccessDate === localToday) markSignedToday(userid);
+};
+
+const openAutoSignIn = async () => {
+    autoSignIn.visible = true;
+    autoSignIn.message = '';
+    autoSignIn.supported = null;
     try {
-        const res = await get('/youth/vip');
-        if (res.status === 1) {
-            window.$modal.alert(`签到成功，获得${res.data.award_vip_hour}小时VIP时长`);
-        }
-    } catch (error) {
-        window.$modal.alert('签到失败![该接口将在未来被移除]');
+        await refreshAutoSignInStatus();
+    } catch {
+        autoSignIn.supported = false;
     }
-}
-const getVip = async () => {
+};
+
+const saveAutoSignInCredentials = async () => {
+    if (!MoeAuth.isAuthenticated) {
+        autoSignIn.message = '请先登录再保存凭据';
+        return;
+    }
+    autoSignIn.busy = true;
+    autoSignIn.message = '';
     try {
-        const todayKey = new Date().toLocaleDateString('zh-CN', {
-            year: 'numeric', month: '2-digit', day: '2-digit'
-        }).replace(/\//g, '-');
-        const vipResponse = await get('/youth/day/vip', {
-            receive_day: todayKey
+        const { token, userid, t1 } = MoeAuth.UserInfo || {};
+        const { dfid, mid, guid, serverDev, mac } = MoeAuth.Device || {};
+        const data = await autoSignInFetch('/auto-signin/config', {
+            method: 'POST',
+            body: JSON.stringify({ userInfo: { token, userid, t1 }, device: { dfid, mid, guid, serverDev, mac } }),
         });
-        const result = await window.$modal.confirm('是否继续升级至概念版VIP,享受更高音质?');
-        if (result) {
-            try {
-                const vipResponse = await get('/youth/day/vip/upgrade');
-                if (vipResponse.status === 1) {
-                    window.$modal.alert('升级成功，获得1天概念版VIP');
-                }
-            } catch (error) {
-                window.$modal.alert(error.error_msg || '升级VIP失败, 一天仅限一次');
-            }
-        } else if (vipResponse.status === 1) {
-            window.$modal.alert(`签到成功，获得1天畅听VIP`);
-        }
-    } catch (error) {
-        if (error.response.data.error_code == 131001) {
-            window.$modal.alert('你今天已经签到过了');
-            return;
-        } else if (error.response.data.error_code == 20028) {
-            window.$modal.alert('当前账号风控,请前往手机端领取');
-            return;
-        }
-        window.$modal.alert('获取VIP失败-' + error.response.data.error_code);
+        autoSignIn.message = data.ok ? '凭据已保存到服务端' : (data.message || '保存失败');
+        await refreshAutoSignInStatus();
+    } catch {
+        autoSignIn.message = '保存失败：无法连接服务端';
+    } finally {
+        autoSignIn.busy = false;
     }
-}
+};
+
+const toggleAutoSignIn = async () => {
+    autoSignIn.busy = true;
+    autoSignIn.message = '';
+    try {
+        const data = await autoSignInFetch('/auto-signin/config', {
+            method: 'POST',
+            body: JSON.stringify({ userid: MoeAuth.UserInfo?.userid, enabled: autoSignIn.enabled }),
+        });
+        autoSignIn.message = data.ok ? (autoSignIn.enabled ? '已启用，服务端将每天自动签到' : '设置已保存') : (data.message || '保存失败');
+        await refreshAutoSignInStatus();
+    } catch {
+        autoSignIn.message = '保存失败：无法连接服务端';
+    } finally {
+        autoSignIn.busy = false;
+    }
+};
+
+const runAutoSignInNow = async () => {
+    autoSignIn.busy = true;
+    autoSignIn.message = '';
+    try {
+        const data = await autoSignInFetch('/auto-signin/run', {
+            method: 'POST',
+            body: JSON.stringify({ userid: MoeAuth.UserInfo?.userid }),
+        });
+        autoSignIn.message = data.message || (data.ok ? '签到成功' : '签到失败');
+        if (data.ok) markSignedToday(MoeAuth.UserInfo?.userid);
+        await refreshAutoSignInStatus();
+    } catch {
+        autoSignIn.message = '签到失败：无法连接服务端';
+    } finally {
+        autoSignIn.busy = false;
+    }
+};
+
+const clearAutoSignInCredentials = async () => {
+    const confirmed = await window.$modal.confirm('确定清除服务端保存的登录凭据？自动签到将同时停用。');
+    if (!confirmed) return;
+    autoSignIn.busy = true;
+    try {
+        await autoSignInFetch(`/auto-signin/credentials?userid=${encodeURIComponent(MoeAuth.UserInfo?.userid || '')}`, { method: 'DELETE' });
+        autoSignIn.message = '凭据已清除';
+        await refreshAutoSignInStatus();
+    } catch {
+        autoSignIn.message = '清除失败：无法连接服务端';
+    } finally {
+        autoSignIn.busy = false;
+    }
+};
+
 const addAllSongsToQueue = () => {
     props.playerControl.addPlaylistToQueue(listenHistory.value.map(song => ({
         hash: song.hash,
@@ -1062,5 +1184,98 @@ const addAllSongsToQueue = () => {
     font-size: 14px;
     text-align: center;
     margin-left: 60px;
+}
+
+.auto-signin-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 9999;
+}
+
+.auto-signin-content {
+    width: min(480px, calc(100vw - 40px));
+    background: var(--card-bg, #fff);
+    color: var(--text-color, #2b2b2b);
+    border-radius: 12px;
+    padding: 20px 24px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+
+    h3 {
+        margin: 0 0 12px;
+        font-size: 16px;
+    }
+}
+
+.auto-signin-status {
+    font-size: 13px;
+    margin: 8px 0;
+    word-break: break-all;
+}
+
+.auto-signin-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    margin: 12px 0;
+    cursor: pointer;
+}
+
+.auto-signin-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 12px 0;
+
+    button {
+        padding: 6px 12px;
+        border-radius: 6px;
+        border: 1px solid var(--primary-color, #e57373);
+        background: transparent;
+        color: var(--primary-color, #e57373);
+        font-size: 12px;
+        cursor: pointer;
+
+        &:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        &.danger {
+            border-color: #909399;
+            color: #909399;
+        }
+    }
+}
+
+.auto-signin-message {
+    font-size: 13px;
+    color: var(--primary-color, #e57373);
+    margin: 8px 0;
+}
+
+.auto-signin-hint {
+    font-size: 12px;
+    color: #909399;
+    margin: 8px 0;
+}
+
+.auto-signin-close {
+    text-align: right;
+    margin-top: 12px;
+
+    button {
+        padding: 6px 16px;
+        border-radius: 6px;
+        border: none;
+        background: var(--primary-color, #e57373);
+        color: #fff;
+        font-size: 12px;
+        cursor: pointer;
+    }
 }
 </style>

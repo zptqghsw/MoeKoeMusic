@@ -1,6 +1,6 @@
 import { ref } from 'vue';
-import { get } from '../../utils/request';
 import { MoeAuthStore } from '../../stores/store';
+import { claimYouthVip } from '../../utils/youthVip';
 
 
 export function useHelpers(t) {
@@ -72,32 +72,17 @@ export function useHelpers(t) {
     };
   };
   
-  // 获取VIP
+  // 获取VIP（统一签到流程：先领1天畅听VIP再升级概念版，当天已成功则全局拦截）
   const getVip = async () => {
     if (typeof MoeAuthStore !== 'function') return;
 
     const MoeAuth = MoeAuthStore();
     if (!MoeAuth.isAuthenticated) return;
 
-    const todayKey = new Date().toLocaleDateString('zh-CN', {
-      year: 'numeric', month: '2-digit', day: '2-digit'
-    }).replace(/\//g, '-');
-    const lastVipDate = localStorage.getItem('lastVipRequestDate');
-
-    if (lastVipDate === todayKey) {
-      return;
+    const result = await claimYouthVip(MoeAuth.UserInfo?.userid);
+    if (!result.ok) {
+      console.error('领取VIP失败:', result.message);
     }
-
-    try {
-      await get('/youth/day/vip',{
-        receive_day: todayKey
-      });
-      await new Promise(resolve => setTimeout(resolve, 500));
-      await get('/youth/day/vip/upgrade');
-    } catch (error) {
-      console.error('领取VIP失败:', error);
-    }
-    localStorage.setItem('lastVipRequestDate', todayKey);
   };
   
   return {

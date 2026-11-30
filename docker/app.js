@@ -2,6 +2,7 @@
 import express from 'express';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import { startService } from 'kugoumusicapi';
+import { setupAutoSignIn } from './autoSignIn.js';
 import packageJson from './package.json' with { type: 'json' };
 
 const { name, version } = packageJson;
@@ -17,6 +18,8 @@ if(Number(process.env.set_custom_headers || 1) !== 0) app.use((req, res, next) =
 });
 
 app.use(express.static('dist'));
+
+setupAutoSignIn(app);
 
 app.use('/api', createProxyMiddleware({
 	target: 'http://127.0.0.1:6521'
