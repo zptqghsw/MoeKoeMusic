@@ -4,6 +4,7 @@
   "homepage": "https://music.moekoe.cn/",
   "main": "electron/main.js",
   "scripts": {
+    "install-all": "npm install",
     "serve": "vite",
     "build": "vite build",
     "build:docker": "cross-env VITE_APP_API_URL=/api vite build",

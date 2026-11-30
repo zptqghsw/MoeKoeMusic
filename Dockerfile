@@ -1,6 +1,9 @@
 # Stage 1: Build Frontend
 FROM node:lts-alpine AS frontend
 WORKDIR /app
+# Newer Node LTS images no longer ship corepack; install pnpm directly.
+# Keep the version in sync with pnpm-lock.yaml (packageManagerDependencies).
+RUN npm install -g pnpm@12.15.0
 COPY package*.json ./
 # Remove electron stuffs and api from package.json
 RUN node -e "const fs = require('fs'); const filePath = './package.json'; \
@@ -25,7 +28,7 @@ RUN pnpm run build:docker
 FROM node:lts-alpine
 WORKDIR /app
 
-RUN corepack enable
+RUN npm install -g pnpm@12.15.0
 
 COPY ./docker/ .
 COPY --from=frontend /app/dist/ ./dist/
