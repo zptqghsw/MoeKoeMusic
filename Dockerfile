@@ -4,7 +4,7 @@ WORKDIR /app
 # Newer Node LTS images no longer ship corepack; install pnpm directly.
 # Keep the version in sync with pnpm-lock.yaml (packageManagerDependencies).
 RUN npm install -g pnpm@12.15.0
-COPY package*.json ./
+COPY package*.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # Remove electron stuffs and api from package.json
 RUN node -e "const fs = require('fs'); const filePath = './package.json'; \
              let rawdata = fs.readFileSync(filePath); let packageJson = JSON.parse(rawdata); \
