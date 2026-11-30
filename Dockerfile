@@ -20,7 +20,10 @@ RUN node -e "const fs = require('fs'); const filePath = './package.json'; \
                delete packageJson.dependencies.kugoumusicapi; \
              } \
              fs.writeFileSync(filePath, JSON.stringify(packageJson, null, 2));"
-RUN pnpm install --frozen-lockfile
+# package.json was modified above (electron deps removed), so it no longer
+# matches the lockfile exactly; allow a non-frozen install that still
+# resolves remaining deps from pnpm-lock.yaml.
+RUN pnpm install --no-frozen-lockfile
 COPY . .
 RUN pnpm run build:docker
 
