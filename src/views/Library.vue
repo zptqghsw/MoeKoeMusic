@@ -179,11 +179,11 @@
                     <template v-else>
                         <p class="auto-signin-status">
                             凭据：{{ autoSignIn.hasCredentials ? `已保存（userid: ${autoSignIn.userid}）` : '未保存' }}
-                            <template v-if="autoSignIn.lastSuccessDate">｜上次签到：{{ autoSignIn.lastSuccessDate }}</template>
+                            <template v-if="autoSignIn.lastSuccessDate || autoSignIn.lastSuccessAt">｜上次签到：{{ formatLastSuccess() }}</template>
                         </p>
                         <label class="auto-signin-toggle">
                             <input type="checkbox" v-model="autoSignIn.enabled" />
-                            <span>启用每日自动签到（容器运行期间每天自动领取一次）</span>
+                            <span>启用每日自动签到（每天 9:00-10:00 间随机时刻自动领取，失败每小时重试一次，最多重试 3 次）</span>
                         </label>
                         <div class="auto-signin-actions">
                             <button @click="saveAutoSignInCredentials" :disabled="autoSignIn.busy">保存当前登录凭据</button>
@@ -461,9 +461,18 @@ const autoSignIn = reactive({
     hasCredentials: false,
     userid: null,
     lastSuccessDate: null,
+    lastSuccessAt: null,
     message: '',
     busy: false,
 });
+
+const formatLastSuccess = () => {
+    if (autoSignIn.lastSuccessAt) {
+        const d = new Date(autoSignIn.lastSuccessAt);
+        if (!Number.isNaN(d.getTime())) return d.toLocaleString('zh-CN', { hour12: false });
+    }
+    return autoSignIn.lastSuccessDate || '';
+};
 
 const autoSignInFetch = async (path, options = {}) => {
     const response = await fetch(path, {
@@ -482,6 +491,7 @@ const refreshAutoSignInStatus = async () => {
     autoSignIn.hasCredentials = !!data.hasCredentials;
     autoSignIn.userid = data.userid || userid || null;
     autoSignIn.lastSuccessDate = data.lastSuccessDate;
+    autoSignIn.lastSuccessAt = data.lastSuccessAt;
     const now = new Date();
     const pad = (n) => String(n).padStart(2, '0');
     const localToday = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;

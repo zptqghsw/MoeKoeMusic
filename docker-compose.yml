@@ -1,14 +1,15 @@
 services:
   moekoe-music:
+    # 镜像地址
+    image: zptqghsw/moekoe-music:latest
     container_name: moekoe-music # 容器名
     restart: unless-stopped # 自动重启
-    build:
-      context: .
-      dockerfile: Dockerfile
-
+    ports: # 端口映射
+      - "8080:8080"  # 前端服务
+      - "6521:6521"  # 接口服务
     environment:
       - PORT=6521
       - platform=lite
-    ports: # 端口映射
-      - "8080:8080"  # 前端服务
-      # - "6521:6521"  # 接口服务
+      # - TZ_OFFSET_MINUTES=480  # 自动签到"每天"的时区偏移（分钟），默认480=UTC+8
+    volumes:
+      - ./data:/app/data  # 持久化自动签到的凭据与配置，容器重建后不丢失
