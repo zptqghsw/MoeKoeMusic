@@ -1,6 +1,5 @@
 import { ref } from 'vue';
 import { MoeAuthStore } from '../../stores/store';
-import { claimYouthVip } from '../../utils/youthVip';
 
 const getTodaysDate = () => new Date().toLocaleDateString('zh-CN', {
   year: 'numeric', month: '2-digit', day: '2-digit'
@@ -83,19 +82,6 @@ export function useHelpers(t) {
     };
   };
   
-  // 获取VIP（统一签到流程：先领1天畅听VIP再升级概念版，当天已成功则全局拦截）
-  const getVip = async () => {
-    if (typeof MoeAuthStore !== 'function') return;
-
-    const MoeAuth = MoeAuthStore();
-    if (!MoeAuth.isAuthenticated) return;
-
-    const result = await claimYouthVip(MoeAuth.UserInfo?.userid);
-    if (!result.ok) {
-      console.error('领取VIP失败:', result.message);
-    }
-  };
-
   const renewLoginStatus = async () => {
     const MoeAuth = MoeAuthStore();
     if(!MoeAuth.isAuthenticated) return;
@@ -121,7 +107,6 @@ export function useHelpers(t) {
     handleKeyDown,
     desktopLyrics,
     throttle,
-    getVip,
     renewLoginStatus
   };
 }

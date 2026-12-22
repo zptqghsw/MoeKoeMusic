@@ -364,7 +364,7 @@ const isDragging = ref(false);
 const lyricsFlag = ref(false);
 
 // 辅助函数
-const { isElectron, throttle, getVip, renewLoginStatus, desktopLyrics } = useHelpers(t);
+const { isElectron, throttle, renewLoginStatus, desktopLyrics } = useHelpers(t);
 
 const toggleMiniPlayer = window.electronAPI?.toggleMiniPlayer;
 
@@ -1090,7 +1090,6 @@ const playSong = async (song) => {
         localStorage.setItem('current_song', JSON.stringify(currentSong.value));
         window.electron?.ipcRenderer?.send('current-song-updated');
 
-        getVip();
         // 获取歌词
         getCurrentLyrics();
         const highlightHash = currentSong.value.hash;
@@ -1865,8 +1864,6 @@ onMounted(() => {
         setPlaybackRate(currentSpeed.value);
     }
 
-    // 获取VIP
-    getVip();
     // 刷新登录状态
     renewLoginStatus();
 
