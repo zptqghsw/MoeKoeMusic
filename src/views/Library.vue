@@ -46,6 +46,7 @@
                         <div class="user-actions">
                             <span class="action-button" @click="signIn">{{ $t('qian-dao') }}</span>
                             <span class="action-button" @click="getVip">VIP</span>
+                            <span class="action-button" @click="renewLoginStatus">刷新登录状态</span>
                             <span class="action-button" @click="createTeamEventPopup">组队领取 VIP</span>
                             <span class="action-button" @click="openAutoSignIn">自动签到</span>
                         </div>
@@ -582,6 +583,12 @@ const clearAutoSignInCredentials = async () => {
     }
 };
 
+const renewLoginStatus = async () => {
+    const result = await MoeAuth.renewToken();
+    if(!result || result.status == -1) return window.$modal.alert('请先登录！');
+    else if(result.status == 1) return window.$modal.alert('已刷新登录状态');
+    else if(result.error_code != -1) return window.$modal.alert(`刷新登录状态失败 [${result.error_code}]`);
+}
 const addAllSongsToQueue = () => {
     props.playerControl.addPlaylistToQueue(listenHistory.value.map(song => ({
         hash: song.hash,

@@ -2,6 +2,17 @@ import { ref } from 'vue';
 import { MoeAuthStore } from '../../stores/store';
 import { claimYouthVip } from '../../utils/youthVip';
 
+const getTodaysDate = () => new Date().toLocaleDateString('zh-CN', {
+  year: 'numeric', month: '2-digit', day: '2-digit'
+}).replace(/\//g, '-');
+
+const getDaysBetween = (date1, date2) => {
+  const oneDaysMs = 1000 * 60 * 60 * 24;
+  const start = new Date(date1);
+  const end = new Date(date2);
+  const diffTime = Math.abs(end - start);
+  return Math.floor(diffTime / oneDaysMs);
+}
 
 export function useHelpers(t) {
   const isInputFocused = ref(false);
@@ -84,6 +95,23 @@ export function useHelpers(t) {
       console.error('领取VIP失败:', result.message);
     }
   };
+
+  const renewLoginStatus = async () => {
+    const MoeAuth = MoeAuthStore();
+    if(!MoeAuth.isAuthenticated) return;
+    const todaysDate = getTodaysDate();
+    const lastLoginRenewDate = localStorage.getItem('lastLoginRenewDate');
+
+    if(!lastLoginRenewDate || getDaysBetween(todaysDate, lastLoginRenewDate) >= 7) {
+      const result = await MoeAuth.renewToken();
+      if(result.status == 1) {
+        console.log('[MoeHelper] 刷新登录状态成功');
+        localStorage.setItem('lastLoginRenewDate', todaysDate);
+      } else if(result.status != -1)
+        console.warn('[MoeHelper] 刷新登录状态失败，错误码：', result.error_code);
+      return result;
+    }
+  }
   
   return {
     isInputFocused,
@@ -93,6 +121,7 @@ export function useHelpers(t) {
     handleKeyDown,
     desktopLyrics,
     throttle,
-    getVip
+    getVip,
+    renewLoginStatus
   };
 }

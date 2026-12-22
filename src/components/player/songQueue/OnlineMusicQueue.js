@@ -12,6 +12,7 @@ const QUALITY_LABELS = {
     viper_clear: '超清',
     viper_tape: '母带'
 };
+const LOGIN_EXPIRED_CODES = [20017, 20018];
 
 const normalizeQuality = (quality) => {
     return QUALITY_LEVELS.includes(quality) ? quality : '128';
@@ -198,6 +199,12 @@ export default function useOnlineMusicQueue(t, musicQueueStore, currentSong, tim
 
             if (isStaleRequest()) return { stale: true };
 
+            if (response.status == 2 || LOGIN_EXPIRED_CODES.includes(Number(response.error_code))) {
+                await window.$modal.alert(t('deng-lu-shi-xiao-qing-zhong-xin-deng-lu'));
+                MoeAuthStore().clearData?.();
+                return { error: true, loginExpired: true };
+            }
+
             if (!response || response.status !== 1) {
                 console.error('[SongQueue] 获取音乐URL失败:', response);
                 currentSong.value.author = currentSong.value.name = t('huo-qu-yin-le-shi-bai');
@@ -245,7 +252,8 @@ export default function useOnlineMusicQueue(t, musicQueueStore, currentSong, tim
                     volume: response.volume || 0,
                     volumeGain: response.volume_gain || 0,
                     volumePeak: response.volume_peak || 1
-                }
+                },
+                queryAt: Date.now()
             };
 
             // 根据是否需要重置播放位置
@@ -277,9 +285,10 @@ export default function useOnlineMusicQueue(t, musicQueueStore, currentSong, tim
                 window.$modal.alert('账户风控,请稍候重试!');
                 return { error: true};
             }
-            if (error.response?.data?.status == 2) {
-                window.$modal.alert(t('deng-lu-shi-xiao-qing-zhong-xin-deng-lu'));
-                return { error: true};
+            if (error.response?.data?.status == 2 || LOGIN_EXPIRED_CODES.includes(Number(error.response?.data?.error_code))) {
+                await window.$modal.alert(t('deng-lu-shi-xiao-qing-zhong-xin-deng-lu'));
+                MoeAuthStore().clearData?.();
+                return { error: true, loginExpired: true };
             }
             if (musicQueueStore.queue.length === 0) return { error: true };
             currentSong.value.author = t('3-miao-hou-zi-dong-qie-huan-xia-yi-shou');
